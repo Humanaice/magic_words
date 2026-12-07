@@ -17,12 +17,12 @@ export interface NewScore {
 
 /**
  * A place where scores are stored. Implementations: LocalLeaderboard
- * (localStorage, zero setup) and SupabaseLeaderboard (hosted, shared by
- * everyone). Add another backend by implementing this interface and wiring it
- * in `createLeaderboard`.
+ * (localStorage, zero setup), HttpLeaderboard (self-hosted HTTP/PHP+SQLite API)
+ * and SupabaseLeaderboard (hosted, shared by everyone). Add another backend by
+ * implementing this interface and wiring it in `createLeaderboard`.
  */
 export interface LeaderboardBackend {
-  readonly kind: 'local' | 'supabase';
+  readonly kind: 'local' | 'api' | 'supabase';
   /** Human-readable description shown on the leaderboard screen. */
   readonly description: string;
   /** Best scores of a mode, highest first. */

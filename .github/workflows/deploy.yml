@@ -40,6 +40,7 @@ jobs:
           # Project sites live under /<repository-name>/ (e.g. /magic_words/).
           # Set the repository variable BASE_PATH to override it (e.g. "/" for a custom domain).
           VITE_BASE_PATH: ${{ vars.BASE_PATH || format('/{0}/', github.event.repository.name) }}
+          VITE_LEADERBOARD_API_URL: ${{ vars.LEADERBOARD_API_URL }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
 

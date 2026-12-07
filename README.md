@@ -92,11 +92,14 @@ avisa o HUD apenas quando algo muda, e não a cada frame.
 O jogador só digita um apelido no fim da partida. Não há conta nem senha. Cada modo (Stairs e Random) tem o seu
 próprio top 10.
 
-O placar é uma interface (`src/leaderboard/types.ts`) com dois backends:
+O placar é uma interface (`src/leaderboard/types.ts`) com três backends:
 
 - **Local** (padrão, sem configuração nenhuma): salva no `localStorage`, ou seja, só neste navegador.
-- **Supabase** (online, plano gratuito): usado automaticamente quando as variáveis `VITE_SUPABASE_URL` e
-  `VITE_SUPABASE_ANON_KEY` existem no build.
+- **API própria (PHP + SQLite)** (`public/api/scores.php`): usado quando `VITE_LEADERBOARD_API_URL` está definido no build
+  (por exemplo, `VITE_LEADERBOARD_API_URL=./api/scores.php`). Não precisa de daemon rodando, usa SQLite com limite
+  automático de linhas por modo e rate limit por IP.
+- **Supabase** (online, plano gratuito): usado quando `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` existem no build (e
+  `VITE_LEADERBOARD_API_URL` não está definido).
 
 > **Aviso:** num jogo que roda inteiro no navegador, é possível enviar uma pontuação falsa direto para a API.
 > O banco só aceita leitura e inserção, com validação de apelido, pontuação e modo, mas não tem como provar que a

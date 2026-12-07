@@ -1,3 +1,4 @@
+import { HttpLeaderboard } from './http';
 import { LocalLeaderboard } from './local';
 import { SupabaseLeaderboard } from './supabase';
 import type { LeaderboardBackend } from './types';
@@ -6,9 +7,13 @@ export * from './types';
 
 /**
  * Chooses the backend from the build-time environment:
- * VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY set -> Supabase, otherwise local.
+ * 1. VITE_LEADERBOARD_API_URL set -> self-hosted HTTP API (e.g. ./api/scores.php)
+ * 2. VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY set -> Supabase
+ * 3. Otherwise -> localStorage
  */
 export function createLeaderboard(env: ImportMetaEnv = import.meta.env): LeaderboardBackend {
+  const apiUrl = env.VITE_LEADERBOARD_API_URL?.trim();
+  if (apiUrl) return new HttpLeaderboard(apiUrl);
   const url = env.VITE_SUPABASE_URL?.trim();
   const key = env.VITE_SUPABASE_ANON_KEY?.trim();
   if (url && key) return new SupabaseLeaderboard(url, key);
