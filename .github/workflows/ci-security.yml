@@ -1,39 +1,90 @@
 name: CI & Security Audit
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
   schedule:
-    # Roda todo dia 1º do mês às 09:00 UTC para detectar novas vulnerabilidades/pacotes comprometidos.
-    - cron: "0 9 1 * *"
+    # Toda segunda: avisa por e-mail se apareceu falha conhecida em alguma dependência.
+    - cron: "0 10 * * 1"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  verify-and-audit:
-    name: Lint, Test, Build & Security Audit
+  verify:
+    name: Lint, Test & Build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
 
-      - name: Install dependencies
-        run: npm ci
+  docker:
+    name: Docker image starts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t magic-words-ci .
+      - name: Start and check
+        run: |
+          docker run -d --name app -p 127.0.0.1:8080:80 magic-words-ci
+          for _ in $(seq 20); do curl -fs http://127.0.0.1:8080/ >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/ | grep -qi '<div id="root"'
+          curl -fsSI http://127.0.0.1:8080/ | grep -qi '^x-content-type-options: nosniff'
+          # o código PHP não pode ser servido como texto
+          ! curl -fsS http://127.0.0.1:8080/api/scores.php | grep -q '<?php'
+      - if: failure()
+        run: docker logs app
 
-      - name: Lint
-        run: npm run lint
+  # Separado de propósito: uma falha ainda sem correção não pode travar as outras atualizações.
+  audit:
+    name: Security audit (high+)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm audit --audit-level=high
 
-      - name: Test
-        run: npm test
-
-      - name: Build
-        run: npm run build
-
-      - name: Security audit (high+)
-        run: npm audit --audit-level=high
+  # Mescla sozinho o PR do Dependabot, só depois dos testes e da imagem Docker passarem.
+  auto-merge:
+    name: Merge Dependabot update
+    needs: [verify, docker]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      # Confere que os commits são mesmo do Dependabot e diz o tamanho da mudança.
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      - name: Merge
+        if: >-
+          steps.meta.outputs.package-ecosystem != 'github_actions' &&
+          (steps.meta.outputs.update-type == 'version-update:semver-minor' ||
+          steps.meta.outputs.update-type == 'version-update:semver-patch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh pr merge "$PR" --squash --delete-branch --match-head-commit "$SHA"
+          # Merge feito por robô não dispara o deploy: chama direto.
+          gh workflow run deploy.yml --repo "$REPO" --ref main

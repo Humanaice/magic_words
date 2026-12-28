@@ -22,7 +22,8 @@ ARG VITE_BASE_PATH="/"
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY \
     VITE_BASE_PATH=$VITE_BASE_PATH
-RUN npm run build
+# This image has no PHP: without the rm, nginx would serve the API source as text.
+RUN npm run build && rm -rf dist/api
 
 FROM nginx:1.30-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
