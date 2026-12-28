@@ -9,7 +9,8 @@ declare(strict_types=1);
  *   - POST /api/scores.php  JSON { nickname, score, mode } -> { "ok": true }
  *
  * Maintenance & safety guarantees:
- *   - Keeps at most MAX_ROWS_PER_MODE scores per mode (disk stays < 100 KB).
+ *   - Keeps at most MAX_ROWS_PER_MODE scores per mode (disk stays < 1 MB).
+ *   - One backup copy per weekday (scores-1..7.sqlite), next to the database.
  *   - Per-IP sliding-window rate limit stored in SQLite (auto-pruned).
  *   - Stores the SQLite file outside the web root when hosted under Opalstack
  *     (~/magicwords-data/scores.sqlite), or in .data/ protected by .htaccess.
@@ -19,7 +20,7 @@ const MW_NICKNAME_MAX = 20;
 const MW_SCORE_MAX = 1000000;
 const MW_DEFAULT_LIMIT = 10;
 const MW_MAX_LIMIT = 50;
-const MW_MAX_ROWS_PER_MODE = 200;
+const MW_MAX_ROWS_PER_MODE = 2000;
 const MW_MAX_BODY_BYTES = 1024;
 const MW_RATE_WINDOW_SECONDS = 600; // 10 minutes
 const MW_RATE_MAX_SUBMITS = 12;     // max 12 submits per IP per 10 minutes
@@ -172,6 +173,16 @@ function mw_client_ip_hash(): string
     $ip = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
         ? $_SERVER['REMOTE_ADDR']
         : 'unknown';
+    // Behind a proxy on the same machine or network every player would share one limit:
+    // use the address that proxy saw (the last hop; the others can be forged).
+    $isPublic = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
+    if ($isPublic === false && isset($_SERVER['HTTP_X_FORWARDED_FOR']) && is_string($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        $hops = explode(',', $_SERVER['HTTP_X_FORWARDED_FOR']);
+        $last = trim($hops[count($hops) - 1]);
+        if (filter_var($last, FILTER_VALIDATE_IP) !== false) {
+            $ip = $last;
+        }
+    }
     return hash('sha256', 'magic-words-v1:' . $ip);
 }
 
@@ -210,6 +221,24 @@ function mw_check_rate_limit(PDO $pdo, string $ipHash, int $now): bool
     );
 
     return true;
+}
+
+/**
+ * Copy the database once a day, keeping the last 7 days. Never breaks a request.
+ */
+function mw_daily_backup(PDO $pdo, string $dbPath): void
+{
+    $copy = dirname($dbPath) . '/scores-' . gmdate('N') . '.sqlite';
+    if (is_file($copy) && gmdate('Y-m-d', (int) filemtime($copy)) === gmdate('Y-m-d')) {
+        return;
+    }
+    try {
+        $tmp = $copy . '.' . bin2hex(random_bytes(4)) . '.bak';
+        $pdo->exec('VACUUM INTO ' . $pdo->quote($tmp));
+        rename($tmp, $copy);
+    } catch (Throwable $e) {
+        error_log('[magic_words scores.php] backup: ' . $e->getMessage());
+    }
 }
 
 /**
@@ -358,11 +387,18 @@ if (!defined('MW_LIBRARY_ONLY')) {
     }
 
     try {
-        $pdo = mw_open_db(mw_resolve_db_path());
+        $dbPath = mw_resolve_db_path();
+        $pdo = mw_open_db($dbPath);
 
         if ($method === 'GET') {
             mw_handle_get($pdo);
         } elseif ($method === 'POST') {
+            // Other sites can only post text/plain or forms without asking permission (CORS).
+            $contentType = isset($_SERVER['CONTENT_TYPE']) ? strtolower((string) $_SERVER['CONTENT_TYPE']) : '';
+            if (strpos($contentType, 'application/json') !== 0) {
+                mw_respond(415, array('error' => 'Envie JSON.'));
+            }
+            mw_daily_backup($pdo, $dbPath);
             $rawBody = file_get_contents('php://input', false, null, 0, MW_MAX_BODY_BYTES + 1);
             mw_handle_post($pdo, is_string($rawBody) ? $rawBody : '');
         } else {

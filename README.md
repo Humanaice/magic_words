@@ -160,6 +160,12 @@ docker build -t magic-words \
 
 A imagem faz o build com `node:24-alpine` e serve os arquivos estáticos com `nginx`.
 
+## Atualizações de segurança
+
+O Dependabot abre um PR quando sai uma correção. Se os testes e a imagem Docker passarem, o PR é mesclado e o site é
+publicado de novo, sem ninguém clicar. Mudança de versão principal e de workflow espera revisão. Toda segunda uma
+auditoria avisa por e-mail se sobrou alguma falha conhecida.
+
 ## O que mudou em relação à versão em PHP
 
 - O backend em PHP e MySQL (cadastro, login, tokens, ligas e histórico de partidas) foi removido. O histórico do
